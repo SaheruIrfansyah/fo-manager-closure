@@ -24,6 +24,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+
+  # ==========================================
+  # JOB 1: BUILD DAN DEPLOY PWA
+  # ==========================================
+
   deploy-pages:
     name: Build & Deploy PWA ke GitHub Pages
     runs-on: ubuntu-latest
@@ -36,15 +41,16 @@ jobs:
       page_url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
-      - name: Checkout repositori
-        uses: actions/checkout@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
         with:
           node-version: "22"
 
       - name: Install dependencies
+        shell: bash
         run: |
           set -euo pipefail
 
@@ -61,22 +67,32 @@ jobs:
       - name: Build PWA
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        shell: bash
         run: |
           set -euo pipefail
 
           npm run build
 
-          test -f dist/index.html
+          if [ ! -f dist/index.html ]; then
+            echo "ERROR: dist/index.html tidak ditemukan."
+            exit 1
+          fi
+
           cp dist/index.html dist/404.html
 
       - name: Upload artifact GitHub Pages
-        uses: actions/upload-pages-artifact@v4
+        uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
       - name: Deploy ke GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+
+  # ==========================================
+  # JOB 2: BUILD APK ANDROID TWA
+  # ==========================================
 
   build-apk:
     name: Build Android APK (TWA / Bubblewrap)
@@ -87,34 +103,62 @@ jobs:
       contents: read
 
     steps:
-      - name: Checkout repositori
-        uses: actions/checkout@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
         with:
           node-version: "22"
 
       - name: Setup Java 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
+      # ------------------------------------------
+      # ANDROID SDK
+      # ------------------------------------------
+
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
+          packages: "platform-tools"
+
+      - name: Install Android SDK 35
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "ANDROID_HOME=${ANDROID_HOME}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${ANDROID_HOME}" >> "$GITHUB_ENV"
+
+          sdkmanager --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+          echo "Android SDK packages:"
+          sdkmanager --list_installed
+
+      # ------------------------------------------
+      # BUBBLEWRAP
+      # ------------------------------------------
 
       - name: Install Bubblewrap CLI
+        shell: bash
         run: |
+          set -euo pipefail
+
           npm install --global @bubblewrap/cli
+
           bubblewrap --version
 
-      - name: Siapkan keystore APK
+      # ------------------------------------------
+      # KEYSTORE SIGNING
+      # ------------------------------------------
+
+      - name: Prepare APK signing keystore
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -126,6 +170,7 @@ jobs:
           mkdir -p .signing
 
           if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+
             if [[ -z "${ANDROID_KEYSTORE_PASS:-}" ]]; then
               echo "ERROR: ANDROID_KEYSTORE_PASS belum diatur."
               exit 1
@@ -138,7 +183,8 @@ jobs:
             KEY_PASS="$ANDROID_KEYSTORE_PASS"
 
           else
-            echo "Menggunakan keystore sementara untuk build percobaan."
+
+            echo "Menggunakan keystore sementara untuk pengujian."
 
             KEY_ALIAS="foclosure"
             KEY_PASS="foclosure123"
@@ -152,6 +198,7 @@ jobs:
               -storepass "$KEY_PASS" \
               -keypass "$KEY_PASS" \
               -dname "CN=FO Closure Manager, OU=Field Engineering, O=FO Team, L=Indonesia, C=ID"
+
           fi
 
           echo "KEYSTORE_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
@@ -164,19 +211,25 @@ jobs:
             | awk -F': ' '/SHA256:/ {print $2; exit}')"
 
           if [[ -z "$SHA256" ]]; then
-            echo "ERROR: Gagal membaca SHA-256 keystore."
+            echo "ERROR: Fingerprint SHA-256 gagal dibuat."
             exit 1
           fi
 
           {
-            echo "### SHA-256 Fingerprint APK"
+            echo "## APK Signing Fingerprint"
             echo ""
-            echo "Tambahkan fingerprint ini ke assetlinks.json:"
+            echo "SHA-256:"
             echo ""
             echo "\`$SHA256\`"
+            echo ""
+            echo "Gunakan fingerprint ini untuk assetlinks.json."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Konfigurasi Bubblewrap dan TWA Manifest
+      # ------------------------------------------
+      # GENERATE TWA MANIFEST
+      # ------------------------------------------
+
+      - name: Configure Bubblewrap and TWA Manifest
         shell: bash
         env:
           CUSTOM_URL: ${{ github.event.inputs.custom_app_url }}
@@ -187,10 +240,10 @@ jobs:
 
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 
+          mkdir -p "$HOME/.bubblewrap"
+
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
-
-          mkdir -p "$HOME/.bubblewrap"
 
           node <<'NODE'
           const fs = require('fs');
@@ -217,7 +270,7 @@ jobs:
 
           if (!rawUrl) {
             throw new Error(
-              'URL aplikasi tidak ditemukan. Pastikan GitHub Pages berhasil di-deploy.'
+              'URL aplikasi tidak ditemukan. Pastikan GitHub Pages berhasil deploy.'
             );
           }
 
@@ -229,18 +282,19 @@ jobs:
             throw new Error('URL aplikasi harus menggunakan HTTP atau HTTPS.');
           }
 
+          const buildNumber = Number(process.env.BUILD_NUMBER || 1);
+
+          if (!Number.isSafeInteger(buildNumber) || buildNumber < 1) {
+            throw new Error('Nomor versi aplikasi tidak valid.');
+          }
+
           const startPath = parsed.pathname.endsWith('/')
             ? parsed.pathname
             : parsed.pathname + '/';
 
-          const buildNumber = Number(process.env.BUILD_NUMBER || 1);
-
-          if (!Number.isSafeInteger(buildNumber) || buildNumber < 1) {
-            throw new Error('BUILD_NUMBER tidak valid.');
-          }
-
           const manifest = {
             host: parsed.host,
+
             packageId: 'com.foclosure.manager',
 
             name: 'FO Closure Manager',
@@ -326,14 +380,22 @@ jobs:
           console.log('Version:', manifest.appVersionName);
           NODE
 
-      - name: Terima lisensi Android SDK
+      # ------------------------------------------
+      # ANDROID LICENSES
+      # ------------------------------------------
+
+      - name: Accept Android SDK licenses
         shell: bash
         run: |
           set -euo pipefail
 
           yes 2>/dev/null | sdkmanager --licenses >/dev/null 2>&1 || true
 
-      - name: Generate project Android
+      # ------------------------------------------
+      # GENERATE ANDROID PROJECT
+      # ------------------------------------------
+
+      - name: Generate Android project
         shell: bash
         run: |
           set -euo pipefail
@@ -350,7 +412,11 @@ jobs:
 
           chmod +x ./gradlew
 
-      - name: Build Android APK
+      # ------------------------------------------
+      # BUILD APK
+      # ------------------------------------------
+
+      - name: Build signed Android APK
         shell: bash
         run: |
           set -euo pipefail
@@ -361,8 +427,10 @@ jobs:
           bubblewrap build --skipPwaValidation
 
           if [[ ! -f app-release-signed.apk ]]; then
-            echo "ERROR: APK hasil build tidak ditemukan."
-            find . -name '*.apk' -type f
+            echo "ERROR: APK tidak ditemukan."
+
+            find . -name "*.apk" -type f
+
             exit 1
           fi
 
@@ -373,7 +441,11 @@ jobs:
 
           echo "APK berhasil dibuat."
 
-      - name: Upload artifact APK
+      # ------------------------------------------
+      # UPLOAD APK
+      # ------------------------------------------
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: fo-closure-manager-apk
