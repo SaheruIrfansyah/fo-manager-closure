@@ -1,5 +1,5 @@
 
-name: FO Closure Manager - Web and Android APK
+name: FO Closure Manager - Deploy Web and Build APK
 
 "on":
   push:
@@ -8,11 +8,6 @@ name: FO Closure Manager - Web and Android APK
       - master
 
   workflow_dispatch:
-    inputs:
-      custom_url:
-        description: "Optional HTTPS URL for the PWA"
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -20,17 +15,17 @@ permissions:
   id-token: write
 
 concurrency:
-  group: fo-closure-manager
+  group: fo-closure-manager-deployment
   cancel-in-progress: true
 
 jobs:
 
-  # =========================================
-  # JOB 1: BUILD AND DEPLOY WEB APPLICATION
-  # =========================================
+  # ==========================================
+  # JOB 1: BUILD AND DEPLOY PWA
+  # ==========================================
 
   deploy-pages:
-    name: Build and Deploy PWA
+    name: Build and Deploy FO Closure Manager
     runs-on: ubuntu-latest
 
     outputs:
@@ -40,6 +35,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Node 22 is required for this project.
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
@@ -57,17 +53,34 @@ jobs:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
+      # IMPORTANT:
+      # vite.config.ts reads VITE_BASE_PATH.
+      # Repository Pages URL uses /fo-manager-closure/.
       - name: Build PWA
-        run: |
-          npm run build
-
-      - name: Verify PWA output
+        env:
+          VITE_BASE_PATH: "/fo-manager-closure/"
         run: |
           set -euo pipefail
+          npm run build
+
+      - name: Verify PWA build
+        shell: bash
+        run: |
+          set -euo pipefail
+
           test -d dist
           test -f dist/index.html
+          test -f dist/manifest.webmanifest
+          test -f dist/pwa-192x192.png
+          test -f dist/pwa-512x512.png
+          test -f dist/pwa-maskable-512x512.png
+
+          # GitHub Pages fallback for client-side routes.
           cp dist/index.html dist/404.html
-          echo "PWA build successful."
+
+          echo "PWA build and manifest verified."
+          echo "Build output:"
+          find dist -maxdepth 2 -type f | sort | head -100
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
@@ -78,27 +91,32 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
-  # =========================================
+      - name: Show deployed URL
+        run: |
+          echo "FO Closure Manager deployed:"
+          echo "${{ steps.deployment.outputs.page_url }}"
+
+  # ==========================================
   # JOB 2: BUILD ANDROID APK
-  # =========================================
+  # ==========================================
 
   build-apk:
-    name: Build Android APK
+    name: Build FO Closure Android APK
     runs-on: ubuntu-latest
     needs: deploy-pages
 
     steps:
 
-      # -------------------------------------
+      # ----------------------------------------
       # CHECKOUT
-      # -------------------------------------
+      # ----------------------------------------
 
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # -------------------------------------
+      # ----------------------------------------
       # NODE.JS 22
-      # -------------------------------------
+      # ----------------------------------------
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -110,9 +128,9 @@ jobs:
           node --version
           npm --version
 
-      # -------------------------------------
+      # ----------------------------------------
       # JAVA JDK 17
-      # -------------------------------------
+      # ----------------------------------------
 
       - name: Setup Java JDK 17
         uses: actions/setup-java@v4
@@ -126,9 +144,9 @@ jobs:
           javac -version
           echo "JAVA_HOME=$JAVA_HOME"
 
-      # -------------------------------------
+      # ----------------------------------------
       # ANDROID SDK
-      # -------------------------------------
+      # ----------------------------------------
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
@@ -143,14 +161,14 @@ jobs:
           SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 
           if [ -z "$SDK_PATH" ]; then
-            echo "Android SDK path not found."
+            echo "ERROR: Android SDK path not found."
             exit 1
           fi
 
           echo "ANDROID_HOME=$SDK_PATH" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_PATH" >> "$GITHUB_ENV"
 
-          echo "Android SDK: $SDK_PATH"
+          echo "Android SDK path: $SDK_PATH"
 
       - name: Accept Android SDK licenses
         shell: bash
@@ -173,7 +191,7 @@ jobs:
 
           sdkmanager --list_installed
 
-      - name: Verify Android SDK installation
+      - name: Verify Android SDK
         shell: bash
         run: |
           set -euo pipefail
@@ -182,31 +200,34 @@ jobs:
           test -d "$ANDROID_HOME/platforms/android-35"
           test -d "$ANDROID_HOME/build-tools/35.0.0"
 
-          echo "Android SDK installation successful."
+          echo "Android SDK 35 is ready."
 
-      # -------------------------------------
-      # BUBBLEWRAP CLI
-      # -------------------------------------
+      # ----------------------------------------
+      # INSTALL BUBBLEWRAP
+      # ----------------------------------------
 
       - name: Install Bubblewrap CLI
         run: |
+          set -euo pipefail
+
           npm install -g @bubblewrap/cli@1.24.1
+
           npm list -g @bubblewrap/cli
 
-      # -------------------------------------
-      # BUBBLEWRAP CONFIGURATION
-      # IMPORTANT: BEFORE ANY BUBBLEWRAP COMMAND
-      # -------------------------------------
+      # ----------------------------------------
+      # CONFIGURE BUBBLEWRAP
+      # MUST BE BEFORE BUBBLEWRAP COMMANDS
+      # ----------------------------------------
 
-      - name: Configure Bubblewrap JDK and SDK
+      - name: Configure Bubblewrap JDK and Android SDK
         shell: bash
         run: |
           set -euo pipefail
 
-          mkdir -p "$HOME/.bubblewrap"
-
           test -d "$JAVA_HOME"
           test -d "$ANDROID_HOME"
+
+          mkdir -p "$HOME/.bubblewrap"
 
           node <<'NODE'
           const fs = require("fs");
@@ -217,7 +238,7 @@ jobs:
             ".bubblewrap"
           );
 
-          const configPath = path.join(
+          const configFile = path.join(
             configDirectory,
             "config.json"
           );
@@ -227,14 +248,16 @@ jobs:
             androidSdkPath: process.env.ANDROID_HOME
           };
 
-          fs.mkdirSync(configDirectory, { recursive: true });
+          fs.mkdirSync(configDirectory, {
+            recursive: true
+          });
 
           fs.writeFileSync(
-            configPath,
+            configFile,
             JSON.stringify(config, null, 2)
           );
 
-          console.log("Bubblewrap configuration created:");
+          console.log("Bubblewrap config created:");
           console.log(JSON.stringify(config, null, 2));
           NODE
 
@@ -245,43 +268,44 @@ jobs:
         run: |
           set -euo pipefail
 
-          cat "$HOME/.bubblewrap/config.json"
-
           node <<'NODE'
           const fs = require("fs");
 
+          const configPath =
+            process.env.HOME + "/.bubblewrap/config.json";
+
           const config = JSON.parse(
-            fs.readFileSync(
-              process.env.HOME + "/.bubblewrap/config.json",
-              "utf8"
-            )
+            fs.readFileSync(configPath, "utf8")
           );
 
           if (!config.jdkPath || !config.androidSdkPath) {
-            throw new Error("Bubblewrap configuration is incomplete.");
+            throw new Error("Bubblewrap paths are missing.");
           }
 
           if (!fs.existsSync(config.jdkPath)) {
-            throw new Error("Configured JDK directory does not exist.");
+            throw new Error("JDK directory does not exist.");
           }
 
           if (!fs.existsSync(config.androidSdkPath)) {
-            throw new Error("Configured Android SDK directory does not exist.");
+            throw new Error("Android SDK directory does not exist.");
           }
 
-          console.log("Bubblewrap JDK and SDK paths are valid.");
+          console.log("JDK:", config.jdkPath);
+          console.log("Android SDK:", config.androidSdkPath);
+          console.log("Bubblewrap configuration verified.");
           NODE
 
-      - name: Verify Bubblewrap environment
+      - name: Verify Bubblewrap
+        shell: bash
         run: |
           set -euo pipefail
 
           bubblewrap --version
           bubblewrap doctor
 
-      # -------------------------------------
-      # SIGNING KEY
-      # -------------------------------------
+      # ----------------------------------------
+      # ANDROID SIGNING KEY
+      # ----------------------------------------
 
       - name: Prepare Android signing key
         shell: bash
@@ -311,7 +335,7 @@ jobs:
 
           else
 
-            echo "Generating temporary testing keystore."
+            echo "Generating temporary test keystore."
 
             keytool -genkeypair -v \
               -keystore "$KEYSTORE_PATH" \
@@ -337,15 +361,14 @@ jobs:
           echo "BUBBLEWRAP_KEYSTORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
           echo "BUBBLEWRAP_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
 
-      # -------------------------------------
+      # ----------------------------------------
       # GENERATE TWA MANIFEST
-      # -------------------------------------
+      # ----------------------------------------
 
       - name: Generate TWA manifest
         shell: bash
         env:
           PAGES_URL: ${{ needs.deploy-pages.outputs.page_url }}
-          CUSTOM_URL: ${{ inputs.custom_url }}
           RUN_NUMBER: ${{ github.run_number }}
 
         run: |
@@ -354,18 +377,16 @@ jobs:
           node <<'NODE'
           const fs = require("fs");
 
-          const appUrl =
-            process.env.CUSTOM_URL ||
-            process.env.PAGES_URL;
+          const appUrl = process.env.PAGES_URL;
 
           if (!appUrl) {
-            throw new Error("PWA URL is empty.");
+            throw new Error("GitHub Pages URL is empty.");
           }
 
           const parsed = new URL(appUrl);
 
           if (parsed.protocol !== "https:") {
-            throw new Error("PWA URL must use HTTPS.");
+            throw new Error("TWA requires HTTPS.");
           }
 
           const baseUrl = parsed.href.endsWith("/")
@@ -374,7 +395,6 @@ jobs:
 
           const manifest = {
             packageId: "com.foclosure.manager",
-
             host: parsed.host,
 
             name: "FO Closure Manager",
@@ -383,13 +403,13 @@ jobs:
             display: "standalone",
             orientation: "any",
 
-            themeColor: "#ffffff",
-            themeColorDark: "#ffffff",
+            themeColor: "#0f172a",
+            themeColorDark: "#0f172a",
 
-            navigationColor: "#ffffff",
-            navigationColorDark: "#ffffff",
+            navigationColor: "#0f172a",
+            navigationColorDark: "#0f172a",
 
-            backgroundColor: "#ffffff",
+            backgroundColor: "#f8fafc",
 
             enableNotifications: true,
 
@@ -434,29 +454,89 @@ jobs:
             JSON.stringify(manifest, null, 2)
           );
 
-          console.log("TWA manifest generated successfully.");
+          console.log("TWA manifest generated:");
           console.log(JSON.stringify(manifest, null, 2));
           NODE
 
-      # -------------------------------------
-      # VERIFY PWA FILES
-      # -------------------------------------
+      # ----------------------------------------
+      # VERIFY DEPLOYED PWA
+      # ----------------------------------------
 
-      - name: Verify PWA assets
+      - name: Verify deployed PWA
+        shell: bash
+        env:
+          PAGES_URL: ${{ needs.deploy-pages.outputs.page_url }}
+
+        run: |
+          set -euo pipefail
+
+          echo "Checking deployed PWA..."
+
+          curl --fail --silent --show-error \
+            "${PAGES_URL}manifest.webmanifest" \
+            -o /tmp/manifest.webmanifest
+
+          node -e '
+            const fs = require("fs");
+            const manifest = JSON.parse(
+              fs.readFileSync("/tmp/manifest.webmanifest", "utf8")
+            );
+
+            if (!manifest.name || !manifest.start_url || !manifest.icons) {
+              throw new Error("PWA manifest is incomplete.");
+            }
+
+            console.log("PWA manifest:", manifest.name);
+            console.log("Start URL:", manifest.start_url);
+          '
+
+          curl --fail --silent --show-error \
+            "${PAGES_URL}pwa-512x512.png" \
+            -o /dev/null
+
+          curl --fail --silent --show-error \
+            "${PAGES_URL}pwa-maskable-512x512.png" \
+            -o /dev/null
+
+          echo "Deployed PWA assets verified."
+
+      # ----------------------------------------
+      # VERIFY TWA MANIFEST
+      # ----------------------------------------
+
+      - name: Verify TWA manifest
         shell: bash
         run: |
           set -euo pipefail
 
-          test -f public/pwa-512x512.png
-          test -f public/pwa-maskable-512x512.png
-          test -f public/manifest.webmanifest
-          test -f twa-manifest.json
+          test -s twa-manifest.json
+          test -s "$ANDROID_KEYSTORE_PATH"
 
-          echo "PWA assets verified."
+          node -e '
+            const fs = require("fs");
+            const m = JSON.parse(
+              fs.readFileSync("twa-manifest.json", "utf8")
+            );
 
-      # -------------------------------------
+            for (const field of [
+              "packageId",
+              "host",
+              "name",
+              "startUrl",
+              "iconUrl",
+              "signingKey"
+            ]) {
+              if (!m[field]) {
+                throw new Error("Missing TWA field: " + field);
+              }
+            }
+
+            console.log("TWA manifest verified.");
+          '
+
+      # ----------------------------------------
       # UPDATE ANDROID PROJECT
-      # -------------------------------------
+      # ----------------------------------------
 
       - name: Update Android project
         shell: bash
@@ -465,12 +545,16 @@ jobs:
 
           bubblewrap update --skipVersionUpgrade
 
-      # -------------------------------------
+      # ----------------------------------------
       # BUILD SIGNED APK
-      # -------------------------------------
+      # ----------------------------------------
 
       - name: Build signed APK
         shell: bash
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ env.BUBBLEWRAP_KEYSTORE_PASSWORD }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ env.BUBBLEWRAP_KEY_PASSWORD }}
+
         run: |
           set -euo pipefail
 
@@ -479,13 +563,13 @@ jobs:
             --signingKeyPath="$ANDROID_KEYSTORE_PATH" \
             --signingKeyAlias="$ANDROID_KEY_ALIAS"
 
-          test -f app-release-signed.apk
+          test -s app-release-signed.apk
 
-          echo "APK build successful."
+          echo "Signed APK generated successfully."
 
-      # -------------------------------------
-      # PREPARE APK ARTIFACT
-      # -------------------------------------
+      # ----------------------------------------
+      # PACKAGE APK
+      # ----------------------------------------
 
       - name: Prepare APK artifact
         shell: bash
