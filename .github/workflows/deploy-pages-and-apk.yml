@@ -33,11 +33,11 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Node 22 is required for this project.
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
@@ -51,7 +51,7 @@ jobs:
           npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       # IMPORTANT:
       # vite.config.ts reads VITE_BASE_PATH.
@@ -83,13 +83,13 @@ jobs:
           find dist -maxdepth 2 -type f | sort | head -100
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
       - name: Deploy GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
       - name: Show deployed URL
         run: |
@@ -112,14 +112,14 @@ jobs:
       # ----------------------------------------
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # ----------------------------------------
       # NODE.JS 22
       # ----------------------------------------
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
@@ -133,7 +133,7 @@ jobs:
       # ----------------------------------------
 
       - name: Setup Java JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -613,7 +613,7 @@ jobs:
           ls -lh dist-apk
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: FO-Closure-Manager-APK-${{ github.run_number }}
           path: dist-apk/*.apk
