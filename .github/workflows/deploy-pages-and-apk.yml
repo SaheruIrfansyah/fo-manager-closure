@@ -1,3 +1,4 @@
+
 name: Deploy PWA ke GitHub Pages & Build APK (TWA)
 
 "on":
@@ -5,12 +6,13 @@ name: Deploy PWA ke GitHub Pages & Build APK (TWA)
     branches:
       - main
       - master
+
   workflow_dispatch:
     inputs:
       custom_app_url:
-        description: 'Opsional: URL web khusus (kosongkan untuk otomatis memakai URL GitHub Pages)'
+        description: "Opsional: URL web khusus. Kosongkan untuk memakai URL GitHub Pages."
         required: false
-        default: ''
+        default: ""
 
 permissions:
   contents: read
@@ -25,43 +27,50 @@ jobs:
   deploy-pages:
     name: Build & Deploy PWA ke GitHub Pages
     runs-on: ubuntu-latest
+
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+
     outputs:
       page_url: ${{ steps.deployment.outputs.page_url }}
+
     steps:
       - name: Checkout repositori
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version: "22"
 
       - name: Install dependencies
         run: |
+          set -euo pipefail
+
           if [ -f package-lock.json ]; then
             npm ci --legacy-peer-deps
           else
             npm install --legacy-peer-deps --no-audit --no-fund
           fi
 
-      - name: Setup Pages
+      - name: Setup GitHub Pages
         id: pages
         uses: actions/configure-pages@v5
 
-      - name: Build PWA untuk GitHub Pages
+      - name: Build PWA
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}
         run: |
-          set -e
+          set -euo pipefail
+
           npm run build
+
           test -f dist/index.html
           cp dist/index.html dist/404.html
 
       - name: Upload artifact GitHub Pages
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           path: dist
 
@@ -73,55 +82,75 @@ jobs:
     name: Build Android APK (TWA / Bubblewrap)
     needs: deploy-pages
     runs-on: ubuntu-latest
+
     permissions:
       contents: read
+
     steps:
       - name: Checkout repositori
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: "22"
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
 
-      - name: Install @bubblewrap/cli
-        run: npm install --global @bubblewrap/cli
+      - name: Install Bubblewrap CLI
+        run: |
+          npm install --global @bubblewrap/cli
+          bubblewrap --version
 
-      - name: Siapkan keystore penandatanganan APK
+      - name: Siapkan keystore APK
+        shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        shell: bash
         run: |
           set -euo pipefail
+
           mkdir -p .signing
 
           if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > .signing/android.keystore
+            if [[ -z "${ANDROID_KEYSTORE_PASS:-}" ]]; then
+              echo "ERROR: ANDROID_KEYSTORE_PASS belum diatur."
+              exit 1
+            fi
+
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" \
+              | base64 --decode > .signing/android.keystore
+
             KEY_ALIAS="${ANDROID_KEY_ALIAS:-foclosure}"
-            KEY_PASS="${ANDROID_KEYSTORE_PASS:?ANDROID_KEYSTORE_PASS wajib diisi saat memakai keystore sendiri}"
+            KEY_PASS="$ANDROID_KEYSTORE_PASS"
+
           else
-            # Fallback hanya untuk build percobaan. Untuk rilis permanen,
-            # simpan keystore tetap melalui GitHub Actions Secrets.
+            echo "Menggunakan keystore sementara untuk build percobaan."
+
             KEY_ALIAS="foclosure"
             KEY_PASS="foclosure123"
+
             keytool -genkeypair -v \
               -keystore .signing/android.keystore \
               -alias "$KEY_ALIAS" \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$KEY_PASS" -keypass "$KEY_PASS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$KEY_PASS" \
+              -keypass "$KEY_PASS" \
               -dname "CN=FO Closure Manager, OU=Field Engineering, O=FO Team, L=Indonesia, C=ID"
           fi
 
@@ -131,112 +160,218 @@ jobs:
           SHA256="$(keytool -list -v \
             -keystore .signing/android.keystore \
             -alias "$KEY_ALIAS" \
-            -storepass "$KEY_PASS" | awk -F': ' '/SHA256:/ {print $2; exit}')"
+            -storepass "$KEY_PASS" \
+            | awk -F': ' '/SHA256:/ {print $2; exit}')"
+
+          if [[ -z "$SHA256" ]]; then
+            echo "ERROR: Gagal membaca SHA-256 keystore."
+            exit 1
+          fi
 
           {
             echo "### SHA-256 Fingerprint APK"
-            echo "Tambahkan fingerprint ini ke public/.well-known/assetlinks.json untuk mengaktifkan verifikasi TWA:"
+            echo ""
+            echo "Tambahkan fingerprint ini ke assetlinks.json:"
+            echo ""
             echo "\`$SHA256\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Konfigurasi Bubblewrap & Generate twa-manifest.json
+      - name: Konfigurasi Bubblewrap dan TWA Manifest
+        shell: bash
         env:
           CUSTOM_URL: ${{ github.event.inputs.custom_app_url }}
           PAGES_URL: ${{ needs.deploy-pages.outputs.page_url }}
           BUILD_NUMBER: ${{ github.run_number }}
-        shell: bash
         run: |
           set -euo pipefail
+
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
 
           mkdir -p "$HOME/.bubblewrap"
+
           node <<'NODE'
           const fs = require('fs');
           const path = require('path');
-          const sdkPath = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || '/usr/local/lib/android/sdk';
+
+          const sdkPath =
+            process.env.ANDROID_HOME ||
+            process.env.ANDROID_SDK_ROOT ||
+            '/usr/local/lib/android/sdk';
+
           fs.writeFileSync(
             path.join(process.env.HOME, '.bubblewrap', 'config.json'),
-            JSON.stringify({ jdkPath: process.env.JAVA_HOME, androidSdkPath: sdkPath }, null, 2)
+            JSON.stringify({
+              jdkPath: process.env.JAVA_HOME,
+              androidSdkPath: sdkPath
+            }, null, 2)
           );
 
-          const rawUrl = (process.env.CUSTOM_URL || process.env.PAGES_URL || '').trim();
-          if (!rawUrl) throw new Error('URL aplikasi tidak ditemukan. Pastikan GitHub Pages aktif.');
-          const parsed = new URL(rawUrl.endsWith('/') ? rawUrl : rawUrl + '/');
-          const startPath = parsed.pathname.endsWith('/') ? parsed.pathname : parsed.pathname + '/';
+          const rawUrl = (
+            process.env.CUSTOM_URL ||
+            process.env.PAGES_URL ||
+            ''
+          ).trim();
+
+          if (!rawUrl) {
+            throw new Error(
+              'URL aplikasi tidak ditemukan. Pastikan GitHub Pages berhasil di-deploy.'
+            );
+          }
+
+          const parsed = new URL(
+            rawUrl.endsWith('/') ? rawUrl : rawUrl + '/'
+          );
+
+          if (!['http:', 'https:'].includes(parsed.protocol)) {
+            throw new Error('URL aplikasi harus menggunakan HTTP atau HTTPS.');
+          }
+
+          const startPath = parsed.pathname.endsWith('/')
+            ? parsed.pathname
+            : parsed.pathname + '/';
+
+          const buildNumber = Number(process.env.BUILD_NUMBER || 1);
+
+          if (!Number.isSafeInteger(buildNumber) || buildNumber < 1) {
+            throw new Error('BUILD_NUMBER tidak valid.');
+          }
 
           const manifest = {
+            host: parsed.host,
             packageId: 'com.foclosure.manager',
+
             name: 'FO Closure Manager',
             launcherName: 'FO Closure',
+
             display: 'standalone',
+
             themeColor: '#0F172A',
             themeColorDark: '#0F172A',
+
             navigationColor: '#0F172A',
             navigationColorDark: '#0F172A',
+
             navigationDividerColor: '#0F172A',
             navigationDividerColorDark: '#0F172A',
+
             backgroundColor: '#F8FAFC',
+
             enableNotifications: false,
+
             startUrl: startPath,
-            iconUrl: new URL('pwa-512x512.png', parsed).toString(),
-            maskableIconUrl: new URL('pwa-maskable-512x512.png', parsed).toString(),
+
+            iconUrl: new URL(
+              'pwa-512x512.png',
+              parsed
+            ).toString(),
+
+            maskableIconUrl: new URL(
+              'pwa-maskable-512x512.png',
+              parsed
+            ).toString(),
+
             splashScreenFadeOutDuration: 300,
+
             signingKey: {
               path: path.resolve('.signing/android.keystore'),
               alias: process.env.KEYSTORE_ALIAS
             },
-            appVersionName: '1.0.' + (process.env.BUILD_NUMBER || '1'),
-            appVersionCode: Number(process.env.BUILD_NUMBER || 1),
+
+            appVersionName: '1.0.' + buildNumber,
+            appVersionCode: buildNumber,
+
             shortcuts: [],
+
             generatorApp: 'bubblewrap-cli',
-            webManifestUrl: new URL('manifest.webmanifest', parsed).toString(),
+
+            webManifestUrl: new URL(
+              'manifest.webmanifest',
+              parsed
+            ).toString(),
+
             fallbackType: 'customtabs',
+
             features: {},
-            alphaDependencies: { enabled: false },
+
+            alphaDependencies: {
+              enabled: false
+            },
+
             enableSiteSettingsShortcut: true,
+
             isChromeOSOnly: false,
             isMetaQuest: false,
+
             fullScopeUrl: parsed.toString(),
+
             minSdkVersion: 24,
+
             orientation: 'default',
+
             fingerprints: []
           };
-          fs.writeFileSync('twa-manifest.json', JSON.stringify(manifest, null, 2));
+
+          fs.writeFileSync(
+            'twa-manifest.json',
+            JSON.stringify(manifest, null, 2)
+          );
+
+          console.log('TWA Manifest berhasil dibuat.');
+          console.log('Host:', manifest.host);
+          console.log('Start URL:', manifest.startUrl);
+          console.log('Package ID:', manifest.packageId);
+          console.log('Version:', manifest.appVersionName);
           NODE
 
       - name: Terima lisensi Android SDK
         shell: bash
         run: |
-          # Broken pipe dari `yes` dapat muncul setelah sdkmanager selesai membaca
-          # lisensi; itu bukan error build yang utama.
+          set -euo pipefail
+
           yes 2>/dev/null | sdkmanager --licenses >/dev/null 2>&1 || true
 
-      - name: Generate project Android tanpa prompt versi
+      - name: Generate project Android
         shell: bash
-        env:
-          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ env.KEYSTORE_PASS }}
-          BUBBLEWRAP_KEY_PASSWORD: ${{ env.KEYSTORE_PASS }}
         run: |
           set -euo pipefail
-          # skipVersionUpgrade mencegah Bubblewrap meminta versionName secara interaktif.
-          # update meregenerasi project dari twa-manifest.json.
+
+          export BUBBLEWRAP_KEYSTORE_PASSWORD="$KEYSTORE_PASS"
+          export BUBBLEWRAP_KEY_PASSWORD="$KEYSTORE_PASS"
+
           bubblewrap update --skipVersionUpgrade
-          test -f ./gradlew
+
+          if [[ ! -f ./gradlew ]]; then
+            echo "ERROR: Gradle wrapper tidak ditemukan."
+            exit 1
+          fi
+
           chmod +x ./gradlew
 
-      - name: Build TWA Android APK
+      - name: Build Android APK
         shell: bash
-        env:
-          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ env.KEYSTORE_PASS }}
-          BUBBLEWRAP_KEY_PASSWORD: ${{ env.KEYSTORE_PASS }}
         run: |
           set -euo pipefail
+
+          export BUBBLEWRAP_KEYSTORE_PASSWORD="$KEYSTORE_PASS"
+          export BUBBLEWRAP_KEY_PASSWORD="$KEYSTORE_PASS"
+
           bubblewrap build --skipPwaValidation
-          test -f app-release-signed.apk
+
+          if [[ ! -f app-release-signed.apk ]]; then
+            echo "ERROR: APK hasil build tidak ditemukan."
+            find . -name '*.apk' -type f
+            exit 1
+          fi
+
           mkdir -p dist-apk
-          cp app-release-signed.apk "dist-apk/FO-Closure-Manager-${GITHUB_RUN_NUMBER}.apk"
+
+          cp app-release-signed.apk \
+            "dist-apk/FO-Closure-Manager-${GITHUB_RUN_NUMBER}.apk"
+
+          echo "APK berhasil dibuat."
 
       - name: Upload artifact APK
         uses: actions/upload-artifact@v4
