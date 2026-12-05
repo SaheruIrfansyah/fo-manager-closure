@@ -77,10 +77,10 @@ jobs:
       - name: Checkout repositori
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '20'
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -89,7 +89,9 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
       - name: Install @bubblewrap/cli
         run: npm install -g @bubblewrap/cli
@@ -125,13 +127,17 @@ jobs:
           CUSTOM_URL: ${{ github.event.inputs.custom_app_url }}
           PAGES_URL: ${{ needs.deploy-pages.outputs.page_url }}
         run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
           mkdir -p "$HOME/.bubblewrap"
           node -e '
             const fs = require("fs");
             const path = require("path");
+            const sdkPath = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || "/usr/local/lib/android/sdk";
             fs.writeFileSync(
               path.join(process.env.HOME, ".bubblewrap", "config.json"),
-              JSON.stringify({ jdkPath: process.env.JAVA_HOME, androidSdkPath: process.env.ANDROID_HOME }, null, 2)
+              JSON.stringify({ jdkPath: process.env.JAVA_HOME, androidSdkPath: sdkPath }, null, 2)
             );
             const rawUrl = (process.env.CUSTOM_URL || process.env.PAGES_URL || "").trim();
             if (!rawUrl) {
@@ -187,6 +193,7 @@ jobs:
           export BUBBLEWRAP_KEYSTORE_PASSWORD="$KEYSTORE_PASS"
           export BUBBLEWRAP_KEY_PASSWORD="$KEYSTORE_PASS"
           bubblewrap update --skipPwaValidation
+          [ -f ./gradlew ] && chmod +x ./gradlew
           bubblewrap build --skipPwaValidation
 
       - name: Upload artifact APK
