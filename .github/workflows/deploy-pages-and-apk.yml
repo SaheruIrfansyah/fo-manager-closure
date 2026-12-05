@@ -224,70 +224,50 @@ jobs:
         run: |
           set -euo pipefail
 
+          SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+
+          test -n "$SDK_PATH"
           test -d "$JAVA_HOME"
-          test -d "$ANDROID_HOME"
+          test -d "$SDK_PATH/build-tools"
+          test -d "$SDK_PATH/platforms"
 
-          mkdir -p "$HOME/.bubblewrap"
+          # Use Bubblewrap's own configuration command instead of
+          # writing config.json manually.
+          bubblewrap updateConfig \
+            --jdkPath="$JAVA_HOME" \
+            --androidSdkPath="$SDK_PATH"
 
-          node <<'NODE'
-          const fs = require("fs");
-          const path = require("path");
-
-          const configDirectory = path.join(
-            process.env.HOME,
-            ".bubblewrap"
-          );
-
-          const configFile = path.join(
-            configDirectory,
-            "config.json"
-          );
-
-          const config = {
-            jdkPath: process.env.JAVA_HOME,
-            androidSdkPath: process.env.ANDROID_HOME
-          };
-
-          fs.mkdirSync(configDirectory, {
-            recursive: true
-          });
-
-          fs.writeFileSync(
-            configFile,
-            JSON.stringify(config, null, 2)
-          );
-
-          console.log("Bubblewrap config created:");
-          console.log(JSON.stringify(config, null, 2));
-          NODE
-
-          test -f "$HOME/.bubblewrap/config.json"
+          echo "Bubblewrap paths configured."
+          echo "JDK: $JAVA_HOME"
+          echo "Android SDK: $SDK_PATH"
 
       - name: Verify Bubblewrap configuration
         shell: bash
         run: |
           set -euo pipefail
 
+          CONFIG_FILE="$HOME/.bubblewrap/config.json"
+          test -s "$CONFIG_FILE"
+
+          echo "Bubblewrap configuration:"
+          cat "$CONFIG_FILE"
+
           node <<'NODE'
           const fs = require("fs");
-
-          const configPath =
-            process.env.HOME + "/.bubblewrap/config.json";
-
-          const config = JSON.parse(
-            fs.readFileSync(configPath, "utf8")
-          );
+          const configPath = process.env.HOME + "/.bubblewrap/config.json";
+          const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
 
           if (!config.jdkPath || !config.androidSdkPath) {
             throw new Error("Bubblewrap paths are missing.");
           }
-
           if (!fs.existsSync(config.jdkPath)) {
-            throw new Error("JDK directory does not exist.");
+            throw new Error("Configured JDK directory does not exist.");
           }
-
           if (!fs.existsSync(config.androidSdkPath)) {
-            throw new Error("Android SDK directory does not exist.");
+            throw new Error("Configured Android SDK directory does not exist.");
+          }
+          if (!fs.existsSync(config.androidSdkPath + "/build-tools")) {
+            throw new Error("Android SDK build-tools directory does not exist.");
           }
 
           console.log("JDK:", config.jdkPath);
