@@ -226,18 +226,44 @@ jobs:
 
           SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 
-          test -n "$SDK_PATH"
-          test -d "$JAVA_HOME"
+          if [ -z "$SDK_PATH" ]; then
+            echo "ERROR: Android SDK path is empty."
+            exit 1
+          fi
+
+          # Confirm the SDK root, not a child directory such as build-tools/35.0.0.
+          test -d "$JAVA_HOME/bin"
+          test -x "$JAVA_HOME/bin/java"
           test -d "$SDK_PATH/build-tools"
           test -d "$SDK_PATH/platforms"
+          test -d "$SDK_PATH/platform-tools"
 
-          # Use Bubblewrap's own configuration command instead of
-          # writing config.json manually.
-          bubblewrap updateConfig \
-            --jdkPath="$JAVA_HOME" \
-            --androidSdkPath="$SDK_PATH"
+          mkdir -p "$HOME/.bubblewrap"
 
-          echo "Bubblewrap paths configured."
+          # Create the config BEFORE running any Bubblewrap command.
+          # Do not use `bubblewrap updateConfig` here: on a fresh runner,
+          # that command may initialize a missing config and trigger prompts.
+          node <<'NODE'
+          const fs = require("fs");
+          const path = require("path");
+
+          const configDir = path.join(process.env.HOME, ".bubblewrap");
+          const configFile = path.join(configDir, "config.json");
+          const config = {
+            jdkPath: process.env.JAVA_HOME,
+            androidSdkPath: process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT
+          };
+
+          fs.mkdirSync(configDir, { recursive: true });
+          fs.writeFileSync(configFile, JSON.stringify(config, null, 2) + "\n");
+
+          console.log("Created Bubblewrap config:");
+          console.log(JSON.stringify(config, null, 2));
+          NODE
+
+          test -s "$HOME/.bubblewrap/config.json"
+
+          echo "Bubblewrap paths configured without interactive setup."
           echo "JDK: $JAVA_HOME"
           echo "Android SDK: $SDK_PATH"
 
