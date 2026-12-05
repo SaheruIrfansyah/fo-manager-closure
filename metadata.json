@@ -1,0 +1,6 @@
+{
+  "name": "FO Closure Manager",
+  "description": "Aplikasi manajemen dokumentasi penyambungan kabel fiber optik (FO) dalam closure box dengan generator spreadsheet Excel, gambar PNG, laporan teks teknis, dan database Firebase Firestore.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

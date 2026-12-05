@@ -1,0 +1,193 @@
+name: Deploy PWA ke GitHub Pages & Build APK (TWA)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      custom_app_url:
+        description: 'Opsional: URL web khusus (kosongkan untuk otomatis memakai URL GitHub Pages)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-and-apk
+  cancel-in-progress: false
+
+jobs:
+  deploy-pages:
+    name: Build & Deploy PWA ke GitHub Pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repositori
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Build PWA untuk GitHub Pages
+        env:
+          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+        run: |
+          npm run build
+          cp dist/index.html dist/404.html
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy ke GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  build-apk:
+    name: Build Android APK (TWA / Bubblewrap)
+    needs: deploy-pages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repositori
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install @bubblewrap/cli
+        run: npm install -g @bubblewrap/cli
+
+      - name: Siapkan keystore penandatanganan APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          mkdir -p .signing
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > .signing/android.keystore
+            echo "KEYSTORE_ALIAS=${ANDROID_KEY_ALIAS:-foclosure}" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASS=${ANDROID_KEYSTORE_PASS}" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v \
+              -keystore .signing/android.keystore \
+              -alias foclosure \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass foclosure123 -keypass foclosure123 \
+              -dname "CN=FO Closure Manager, OU=Field Engineering, O=FO Team, L=Indonesia, C=ID"
+            echo "KEYSTORE_ALIAS=foclosure" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASS=foclosure123" >> "$GITHUB_ENV"
+          fi
+          SHA256=$(keytool -list -v -keystore .signing/android.keystore -alias "${ANDROID_KEY_ALIAS:-foclosure}" -storepass "${ANDROID_KEYSTORE_PASS:-foclosure123}" | grep "SHA256:" | awk '{print $2}')
+          echo "### SHA-256 Fingerprint APK" >> "$GITHUB_STEP_SUMMARY"
+          echo "Salin nilai berikut ke \`public/.well-known/assetlinks.json\` bila ingin menghilangkan bilah alamat Chrome di TWA:" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`$SHA256\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Konfigurasi Bubblewrap & Generate twa-manifest.json
+        env:
+          CUSTOM_URL: ${{ github.event.inputs.custom_app_url }}
+          PAGES_URL: ${{ needs.deploy-pages.outputs.page_url }}
+        run: |
+          mkdir -p "$HOME/.bubblewrap"
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            fs.writeFileSync(
+              path.join(process.env.HOME, ".bubblewrap", "config.json"),
+              JSON.stringify({ jdkPath: process.env.JAVA_HOME, androidSdkPath: process.env.ANDROID_HOME }, null, 2)
+            );
+            const rawUrl = (process.env.CUSTOM_URL || process.env.PAGES_URL || "").trim();
+            if (!rawUrl) {
+              throw new Error("URL aplikasi tidak ditemukan. Pastikan GitHub Pages aktif.");
+            }
+            const parsed = new URL(rawUrl.endsWith("/") ? rawUrl : rawUrl + "/");
+            const startPath = parsed.pathname.endsWith("/") ? parsed.pathname : parsed.pathname + "/";
+            const manifest = {
+              packageId: "com.foclosure.manager",
+              name: "FO Closure Manager",
+              launcherName: "FO Closure",
+              display: "standalone",
+              themeColor: "#0F172A",
+              themeColorDark: "#0F172A",
+              navigationColor: "#0F172A",
+              navigationColorDark: "#0F172A",
+              navigationDividerColor: "#0F172A",
+              navigationDividerColorDark: "#0F172A",
+              backgroundColor: "#F8FAFC",
+              enableNotifications: false,
+              startUrl: startPath,
+              iconUrl: new URL("pwa-512x512.png", parsed).toString(),
+              maskableIconUrl: new URL("pwa-maskable-512x512.png", parsed).toString(),
+              splashScreenFadeOutDuration: 300,
+              signingKey: {
+                path: path.resolve(".signing/android.keystore"),
+                alias: process.env.KEYSTORE_ALIAS
+              },
+              appVersionName: "1.0.0",
+              appVersionCode: 1,
+              shortcuts: [],
+              generatorApp: "bubblewrap-cli",
+              webManifestUrl: new URL("manifest.webmanifest", parsed).toString(),
+              fallbackType: "customtabs",
+              features: {},
+              alphaDependencies: { enabled: false },
+              enableSiteSettingsShortcut: true,
+              isChromeOSOnly: false,
+              isMetaQuest: false,
+              fullScopeUrl: parsed.toString(),
+              minSdkVersion: 21,
+              orientation: "default",
+              fingerprints: []
+            };
+            fs.writeFileSync("twa-manifest.json", JSON.stringify(manifest, null, 2));
+          '
+
+      - name: Build TWA Android APK
+        run: |
+          export BUBBLEWRAP_KEYSTORE_PASSWORD="$KEYSTORE_PASS"
+          export BUBBLEWRAP_KEY_PASSWORD="$KEYSTORE_PASS"
+          bubblewrap update --skipPwaValidation
+          bubblewrap build --skipPwaValidation
+
+      - name: Upload artifact APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: fo-closure-manager-apk
+          path: app-release-signed.apk
+          if-no-files-found: error

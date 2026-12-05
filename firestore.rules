@@ -1,0 +1,368 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUid(uid) {
+      return uid is string && uid.size() >= 1 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFoColor(color) {
+      return color is string && color in [
+        'Biru',
+        'Orange',
+        'Hijau',
+        'Coklat',
+        'Abu-abu',
+        'Putih',
+        'Merah',
+        'Hitam',
+        'Kuning',
+        'Ungu',
+        'Pink',
+        'Toska'
+      ];
+    }
+
+    function isValidConnectionType(connType) {
+      return connType is string && connType in ['NONE', 'TX', 'RX', 'MIDI'];
+    }
+
+    function isValidValidationStatus(status) {
+      return status is string && status in ['VALID', 'INCOMPLETE', 'ERROR', 'NEEDS REVIEW'];
+    }
+
+    function isValidMimeType(mimeType) {
+      return mimeType is string && mimeType in ['image/jpeg', 'image/png', 'image/webp'];
+    }
+
+    // Entity validation blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'telegramChatId', 'createdAt', 'updatedAt'])
+        && isValidUid(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && (!('email' in data) || (data.email is string && data.email.size() <= 180))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('telegramChatId' in data) || (
+          data.telegramChatId is string
+          && data.telegramChatId.size() <= 64
+          && data.telegramChatId.matches('^$|^(-?[0-9]+|@[a-zA-Z0-9_]{5,32})$')
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClosure(data) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'area',
+          'location',
+          'coordinate',
+          'sideA',
+          'sideB',
+          'activeCoreCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'timSerpo',
+          'area',
+          'location',
+          'coordinate',
+          'sideA',
+          'sideB',
+          'activeCoreCount',
+          'validationStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidUid(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && (!('timSerpo' in data) || (data.timSerpo is string && data.timSerpo.size() <= 80))
+        && data.area is string
+        && data.area.size() >= 1
+        && data.area.size() <= 120
+        && data.location is string
+        && data.location.size() >= 1
+        && data.location.size() <= 200
+        && data.coordinate is string
+        && data.coordinate.size() <= 100
+        && data.sideA is string
+        && data.sideA.size() >= 1
+        && data.sideA.size() <= 80
+        && data.sideB is string
+        && data.sideB.size() >= 1
+        && data.sideB.size() <= 80
+        && data.activeCoreCount is int
+        && data.activeCoreCount >= 1
+        && data.activeCoreCount <= 288
+        && (!('validationStatus' in data) || isValidValidationStatus(data.validationStatus))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCoreConnection(data) {
+      return data.keys().hasAll([
+          'id',
+          'closureId',
+          'ownerId',
+          'coreNumber',
+          'connectionType',
+          'tubeA',
+          'coreA',
+          'tubeB',
+          'coreB',
+          'serviceDescription',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'closureId',
+          'ownerId',
+          'coreNumber',
+          'connectionType',
+          'tubeA',
+          'coreA',
+          'tubeB',
+          'coreB',
+          'serviceDescription',
+          'servicePairId',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.closureId)
+        && isValidUid(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.coreNumber is int
+        && data.coreNumber >= 1
+        && data.coreNumber <= 288
+        && isValidConnectionType(data.connectionType)
+        && isValidFoColor(data.tubeA)
+        && isValidFoColor(data.coreA)
+        && isValidFoColor(data.tubeB)
+        && isValidFoColor(data.coreB)
+        && data.serviceDescription is string
+        && data.serviceDescription.size() <= 200
+        && (!('servicePairId' in data) || (data.servicePairId is string && data.servicePairId.size() <= 80))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttachment(data) {
+      return data.keys().hasAll([
+          'id',
+          'closureId',
+          'ownerId',
+          'fileName',
+          'mimeType',
+          'dataUrl',
+          'sizeBytes',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'closureId',
+          'ownerId',
+          'fileName',
+          'mimeType',
+          'dataUrl',
+          'sizeBytes',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.closureId)
+        && isValidUid(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.fileName is string
+        && data.fileName.size() >= 1
+        && data.fileName.size() <= 160
+        && isValidMimeType(data.mimeType)
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 20
+        && data.dataUrl.size() <= 350000
+        && data.dataUrl[0:11] == 'data:image/'
+        && data.sizeBytes is int
+        && data.sizeBytes >= 1
+        && data.sizeBytes <= 350000
+        && data.updatedAt is timestamp;
+    }
+
+    // Users collection (strict PII isolation)
+    match /users/{userId} {
+      allow get: if isValidUid(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidUid(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidUid(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'email',
+          'photoURL',
+          'telegramChatId',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Closures collection
+    match /closures/{closureId} {
+      allow get: if isSignedIn() && isValidId(closureId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(closureId)
+        && isValidClosure(incoming())
+        && incoming().id == closureId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(closureId)
+        && existing().ownerId == request.auth.uid
+        && isValidClosure(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'timSerpo',
+          'area',
+          'location',
+          'coordinate',
+          'sideA',
+          'sideB',
+          'activeCoreCount',
+          'validationStatus',
+          'updatedAt'
+        ]);
+      allow delete: if isVerified()
+        && isValidId(closureId)
+        && existing().ownerId == request.auth.uid;
+
+      // Core connections subcollection
+      match /cores/{coreId} {
+        allow get: if isSignedIn()
+          && isValidId(closureId)
+          && isValidId(coreId)
+          && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn()
+          && existing().ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(closureId)
+          && isValidId(coreId)
+          && isValidCoreConnection(incoming())
+          && incoming().id == coreId
+          && incoming().closureId == closureId
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/closures/$(closureId))
+          && getAfter(/databases/$(database)/documents/closures/$(closureId)).data.ownerId == request.auth.uid;
+        allow update: if isVerified()
+          && isValidId(closureId)
+          && isValidId(coreId)
+          && existing().ownerId == request.auth.uid
+          && isValidCoreConnection(incoming())
+          && incoming().id == existing().id
+          && incoming().closureId == existing().closureId
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'coreNumber',
+            'connectionType',
+            'tubeA',
+            'coreA',
+            'tubeB',
+            'coreB',
+            'serviceDescription',
+            'servicePairId',
+            'updatedAt'
+          ]);
+        allow delete: if isVerified()
+          && isValidId(closureId)
+          && isValidId(coreId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Optional location photo attachments subcollection
+      match /attachments/{attachmentId} {
+        allow get: if isSignedIn()
+          && isValidId(closureId)
+          && isValidId(attachmentId)
+          && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn()
+          && existing().ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(closureId)
+          && isValidId(attachmentId)
+          && isValidAttachment(incoming())
+          && incoming().id == attachmentId
+          && incoming().closureId == closureId
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/closures/$(closureId))
+          && getAfter(/databases/$(database)/documents/closures/$(closureId)).data.ownerId == request.auth.uid;
+        allow update: if isVerified()
+          && isValidId(closureId)
+          && isValidId(attachmentId)
+          && existing().ownerId == request.auth.uid
+          && isValidAttachment(incoming())
+          && incoming().id == existing().id
+          && incoming().closureId == existing().closureId
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fileName',
+            'mimeType',
+            'dataUrl',
+            'sizeBytes',
+            'updatedAt'
+          ]);
+        allow delete: if isVerified()
+          && isValidId(closureId)
+          && isValidId(attachmentId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

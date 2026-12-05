@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.foclosure.manager",
+      "sha256_cert_fingerprints": [
+        "GANTI_DENGAN_SHA256_KEYSTORE_ANDA_DARI_GITHUB_ACTIONS"
+      ]
+    }
+  }
+]

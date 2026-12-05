@@ -1,0 +1,318 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated technician profile stored privately per user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "telegramChatId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^$|^(-?[0-9]+|@[a-zA-Z0-9_]{5,32})$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "Closure": {
+      "title": "Closure",
+      "description": "Fiber Optic closure splice documentation header record.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "timSerpo": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "area": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "coordinate": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "sideA": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "sideB": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "activeCoreCount": {
+          "type": "integer"
+        },
+        "validationStatus": {
+          "type": "string",
+          "enum": ["VALID", "INCOMPLETE", "ERROR", "NEEDS REVIEW"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "area",
+        "location",
+        "coordinate",
+        "sideA",
+        "sideB",
+        "activeCoreCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CoreConnection": {
+      "title": "CoreConnection",
+      "description": "Individual fiber core splice connection associated with a parent Closure.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "closureId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "coreNumber": {
+          "type": "integer"
+        },
+        "connectionType": {
+          "type": "string",
+          "enum": ["NONE", "TX", "RX", "MIDI"]
+        },
+        "tubeA": {
+          "type": "string",
+          "enum": [
+            "Biru",
+            "Orange",
+            "Hijau",
+            "Coklat",
+            "Abu-abu",
+            "Putih",
+            "Merah",
+            "Hitam",
+            "Kuning",
+            "Ungu",
+            "Pink",
+            "Toska"
+          ]
+        },
+        "coreA": {
+          "type": "string",
+          "enum": [
+            "Biru",
+            "Orange",
+            "Hijau",
+            "Coklat",
+            "Abu-abu",
+            "Putih",
+            "Merah",
+            "Hitam",
+            "Kuning",
+            "Ungu",
+            "Pink",
+            "Toska"
+          ]
+        },
+        "tubeB": {
+          "type": "string",
+          "enum": [
+            "Biru",
+            "Orange",
+            "Hijau",
+            "Coklat",
+            "Abu-abu",
+            "Putih",
+            "Merah",
+            "Hitam",
+            "Kuning",
+            "Ungu",
+            "Pink",
+            "Toska"
+          ]
+        },
+        "coreB": {
+          "type": "string",
+          "enum": [
+            "Biru",
+            "Orange",
+            "Hijau",
+            "Coklat",
+            "Abu-abu",
+            "Putih",
+            "Merah",
+            "Hitam",
+            "Kuning",
+            "Ungu",
+            "Pink",
+            "Toska"
+          ]
+        },
+        "serviceDescription": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "servicePairId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "closureId",
+        "ownerId",
+        "coreNumber",
+        "connectionType",
+        "tubeA",
+        "coreA",
+        "tubeB",
+        "coreB",
+        "serviceDescription",
+        "updatedAt"
+      ]
+    },
+    "LocationAttachment": {
+      "title": "LocationAttachment",
+      "description": "Optional compressed location photo attached to a Closure document.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "closureId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp"]
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 350000
+        },
+        "sizeBytes": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "closureId",
+        "ownerId",
+        "fileName",
+        "mimeType",
+        "dataUrl",
+        "sizeBytes",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private technician profile document owned strictly by userId."
+    },
+    "/closures/{closureId}": {
+      "schema": { "$ref": "#/entities/Closure" },
+      "description": "Fiber optic closure documentation records owned by ownerId."
+    },
+    "/closures/{closureId}/cores/{coreId}": {
+      "schema": { "$ref": "#/entities/CoreConnection" },
+      "description": "Core splice connection records belonging to a parent closureId and ownerId."
+    },
+    "/closures/{closureId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/LocationAttachment" },
+      "description": "Optional compressed location photo attachment belonging to a parent closureId and ownerId."
+    }
+  }
+}
